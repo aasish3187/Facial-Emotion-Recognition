@@ -1,0 +1,8 @@
+flask
+opencv-python
+fer
+pymongo
+reportlab
+retina-face
+tensorflow
+mtcnn

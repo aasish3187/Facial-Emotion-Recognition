@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <meta name="description" content="Real-time Facial Emotion Detection using FER, RetinaFace, and OpenCV. Academic research dashboard.">
+    <title>Facial Emotional Detection</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/static/style_v2.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <div id="ambientBg"></div>
+    <div class="bg-grain"></div>
+    <div class="glow-blobs">
+        <div class="blob blob-1"></div>
+        <div class="blob blob-2"></div>
+        <div class="blob blob-3"></div>
+    </div>
+    <canvas id="particleCanvas"></canvas>
+
+    <div class="dynamic-island" id="dynamicIsland">
+        <div class="island-content">
+            <span class="badge badge-info"><i class="fa-solid fa-layer-group"></i> <span id="currentMode">Normal</span></span>
+            <span class="badge badge-success"><i class="fa-solid fa-check-circle"></i> FER</span>
+            <span class="badge {{ 'badge-success' if retinaface_available else 'badge-error' }}">
+                <i class="fa-solid {{ 'fa-check-circle' if retinaface_available else 'fa-times-circle' }}"></i> {{ 'RetinaFace' if retinaface_available else 'No RF' }}
+            </span>
+            <span class="badge {{ 'badge-success' if mongo_enabled else 'badge-warning' }}">
+                <i class="fa-solid {{ 'fa-database' if mongo_enabled else 'fa-exclamation-triangle' }}"></i> DB
+            </span>
+            <button id="themeToggle" class="island-btn" title="Toggle Dark Mode"><i class="fa-solid fa-moon"></i></button>
+        </div>
+    </div>
+
+    <div class="page-shell">
+        <header class="hero">
+            <div class="hero-content">
+                <h1><i class="fa-solid fa-face-smile-beam"></i> FACIAL EMOTIONAL DETECTION</h1>
+                <p>Real-time face analysis · Live emotion tracking · Session reporting</p>
+            </div>
+        </header>
+
+        <section class="controls-bar glass-card">
+            <div class="mode-buttons">
+                <button id="normalModeBtn" class="primary-btn active"><i class="fa-solid fa-bolt"></i> Normal Mode (Fast)</button>
+                <button id="crowdModeBtn" class="primary-btn"><i class="fa-solid fa-users"></i> Crowd Mode (RetinaFace)</button>
+            </div>
+            <div class="controls-right">
+                <div class="threshold-control">
+                    <label>Min Confidence: <span id="thresholdVal">50</span>%</label>
+                    <input type="range" id="thresholdSlider" min="0" max="100" value="50">
+                </div>
+                <div class="session-timer-wrap" title="Session Duration">
+                    <i class="fa-solid fa-stopwatch"></i>
+                    <span id="sessionTimer">00:00</span>
+                </div>
+                <button id="aboutBtn" class="secondary-btn" title="About this project"><i class="fa-solid fa-circle-info"></i> About</button>
+            </div>
+        </section>
+
+        <div class="shortcut-hint">
+            <kbd>Space</kbd> Start/Stop &nbsp;·&nbsp; <kbd>R</kbd> Report &nbsp;·&nbsp; <kbd>S</kbd> Snapshot &nbsp;·&nbsp; <kbd>F</kbd> Fullscreen &nbsp;·&nbsp; <kbd>1</kbd>/<kbd>2</kbd> Mode
+        </div>
+
+        <main class="dashboard-grid">
+            <section class="left-panel glass-card">
+                <div class="video-wrapper" id="videoWrapper">
+                    <div class="recording-indicator">
+                        <div class="recording-dot"></div> Live
+                    </div>
+                    <div class="video-fps-badge" id="fpsBadge">-- FPS</div>
+                    <img id="videoFeed" src="" alt="Video Feed">
+                    <div id="videoPlaceholder" class="video-placeholder">
+                        <i class="fa-solid fa-video-slash fa-3x"></i>
+                        <p>Camera is offline</p>
+                        <p class="placeholder-hint">Press <kbd>Space</kbd> or click Start Camera</p>
+                    </div>
+                    <button id="fullscreenBtn" class="video-overlay-btn" title="Fullscreen (F)">
+                        <i class="fa-solid fa-expand"></i>
+                    </button>
+                </div>
+
+                <div class="button-row">
+                    <button id="startBtn" class="success-btn"><i class="fa-solid fa-play"></i> Start Camera</button>
+                    <button id="stopBtn" class="danger-btn"><i class="fa-solid fa-stop"></i> Stop Camera</button>
+                    <button id="snapshotBtn" class="secondary-btn"><i class="fa-solid fa-camera"></i> Snapshot</button>
+                    <button id="reportBtn" class="secondary-btn"><i class="fa-solid fa-chart-pie"></i> Report</button>
+                    <button id="pdfBtn" class="secondary-btn"><i class="fa-solid fa-file-pdf"></i> PDF</button>
+                    <button id="csvBtn" class="secondary-btn"><i class="fa-solid fa-file-csv"></i> CSV</button>
+                    <button id="bundleBtn" class="secondary-btn"><i class="fa-solid fa-file-zipper"></i> Bundle ZIP</button>
+                </div>
+
+                <div class="stats-grid">
+                    <div class="mini-card live-feed-card">
+                        <h3><i class="fa-solid fa-eye"></i> Live Emotions on Screen</h3>
+                        <div id="emotionText">
+                            <div class="empty-state"><i class="fa-solid fa-user-slash"></i> No face detected</div>
+                        </div>
+                    </div>
+                    <div class="mini-card compact stat-box">
+                        <h3><i class="fa-solid fa-users-viewfinder"></i> Faces Detected</h3>
+                        <div id="facesDetected" class="big-value">0</div>
+                    </div>
+                    <div class="mini-card compact stat-box">
+                        <h3><i class="fa-solid fa-star"></i> Dominant Emotion</h3>
+                        <div id="dominantEmotion" class="big-value">None</div>
+                    </div>
+                </div>
+            </section>
+
+            <aside class="right-panel">
+                <div class="glass-card side-card">
+                    <h2><i class="fa-solid fa-circle-notch"></i> Emotion Distribution</h2>
+                    <div class="chart-container">
+                        <canvas id="emotionChart"></canvas>
+                    </div>
+                </div>
+                <div class="glass-card side-card">
+                    <h2><i class="fa-solid fa-chart-line"></i> Timeline Analysis</h2>
+                    <div class="chart-container">
+                        <canvas id="timelineChart"></canvas>
+                    </div>
+                </div>
+                <div class="glass-card side-card history-card">
+                    <h2><i class="fa-solid fa-clock-rotate-left"></i> Recent Sessions</h2>
+                    <ul id="historyList" class="history-list">
+                        <li class="empty-state">No previous sessions found</li>
+                    </ul>
+                </div>
+            </aside>
+        </main>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer"></div>
+
+    <!-- About Modal -->
+    <div id="aboutModal" class="modal-overlay">
+        <div class="modal-card glass-card">
+            <div class="modal-header">
+                <h2><i class="fa-solid fa-brain"></i> About This Project</h2>
+                <button class="modal-close" id="closeAboutBtn"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="modal-body">
+                <p>Real-time Facial Emotion Detection System for academic research, leveraging deep learning and computer vision to classify 7 emotions across multiple faces simultaneously.</p>
+                <div class="tech-grid">
+                    <div class="tech-item"><i class="fa-solid fa-brain"></i> FER-2013 + MTCNN</div>
+                    <div class="tech-item"><i class="fa-solid fa-eye"></i> Haar Cascade + RetinaFace</div>
+                    <div class="tech-item"><i class="fa-solid fa-server"></i> Flask + OpenCV</div>
+                    <div class="tech-item"><i class="fa-solid fa-database"></i> MongoDB</div>
+                    <div class="tech-item"><i class="fa-solid fa-crosshairs"></i> Centroid Tracker</div>
+                    <div class="tech-item"><i class="fa-solid fa-chart-bar"></i> Chart.js</div>
+                </div>
+                <div class="modal-emotion-map">
+                    <h4>Emotion Color Palette</h4>
+                    <div class="emotion-chips" id="emotionChips"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/script_v2.js"></script>
+</body>
+</html>
